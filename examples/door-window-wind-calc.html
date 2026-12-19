@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Door &amp; Window Wind Pressure — ASCE 7-22 C&amp;C (ephemeral-eng example) V1.1</title>
+<title>Door &amp; Window Wind Pressure — ASCE 7-22 C&amp;C (ephemeral-eng example) V1.2</title>
 <!--
 ═══════════════════════════════════════════════════════════════════════════
   ephemeral-eng EXAMPLE MODULE · Door/Window C&C Wind Pressures
@@ -15,6 +15,20 @@
       Kh=0.9805  qh=64.26 psf  Z4 +58.99/−63.90  Z5 +58.99/−78.65 (ult)
     V=115, Exp C, h=30, A=20, θ=5°:
       qh=33.20  Z4 +29.1/−31.7  Z5 +29.1/−37.9 (ult) → ASD ×0.6
+
+  V1.2 revision notes (no change to any pressure for h ≤ 60 ft):
+    · h > 60 ft now BLOCKS the report. V1.1 showed a banner in the form panel only (not
+      printed) and still printed Part 1 pressures, which understate Zone 5 above 60 ft
+      (Fig. 30.4-1 governs: for a 100 × 50 ft building at h = 60.01 ft, Exp B, 115 mph,
+      A = 20 sf, Zone 5 is −47.2 psf ult, not −32.1). The message now points to Part 2
+      (Sec. 30.4); "Part 3/4" was the ASCE 7-16 numbering.
+    · A blank roof slope now BLOCKS the report. V1.1 read it as 0°, which takes the 10%
+      wall reduction.
+    · V, L, W, h, θ and A print as entered (up to 2 places). V1.1 printed θ and A to the
+      nearest whole number, so θ = 10.4° printed as "10" with no reduction applied and the
+      printed inputs did not reproduce the printed pressures.
+    Third check case: V=115, Exp B, h=15, A=20, θ=5°: Kh=0.5729 qh=19.40
+      Z4 +17.02/−18.50  Z5 +17.02/−22.16 (ult); at V=90 all three are the 16 psf minimum.
 
   ⚠️ UNVERIFIED for your use until YOU complete VERIFICATION.md.
      Estimate-quality tool. Not a sealed engineering document.
@@ -100,7 +114,7 @@
 
 <!-- ═══ SLOT 2 · INPUT SCHEMA ═══ -->
 <aside class="form-panel">
-  <h1>Door / Window Wind Pressure <span class="version-badge">V1.1</span></h1>
+  <h1>Door / Window Wind Pressure <span class="version-badge">V1.2</span></h1>
   <p class="subtitle">ASCE 7-22 Ch.30 Part 1 · wall zones 4/5 · h ≤ 60 ft · C&amp;C</p>
 
   <div class="live-result" id="liveResult">Enter values to see live pressures.</div>
@@ -174,11 +188,13 @@ const FIRM = {
   line1: "123 Your Street, Suite 100 · Your City, ST 00000",
   line2: "CA 00000 · (000) 000-0000 · you@yourfirm.com",
   toolName: "Door/Window Wind Pressure (ASCE 7-22 C&C)",
-  toolVersion: "V1.1"
+  toolVersion: "V1.2"
 };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const num = (x, dp=2) => Number.isFinite(x) ? x.toLocaleString("en-US",{minimumFractionDigits:dp, maximumFractionDigits:dp}) : "—";
+// Inputs print as entered (up to dp places, no padding), so the printed inputs reproduce the printed results.
+const numT = (x, dp=2) => Number.isFinite(x) ? x.toLocaleString("en-US",{minimumFractionDigits:0, maximumFractionDigits:dp}) : "—";
 
 /* ═══ SLOT 3 · CALC ENGINE — ported from oasiseng ASCE-7-22 door/window repo ═══ */
 const ASCE = {
@@ -236,12 +252,16 @@ function computeWind(inp){
   r.asd = { pos: r.ult.pos*ASCE.ASD_FACTOR, negZ4: r.ult.negZ4*ASCE.ASD_FACTOR, negZ5: r.ult.negZ5*ASCE.ASD_FACTOR }; // psf
   return r;
 }
+// Warnings that stop the diagram and the report. The tool does not print a result for inputs
+// it does not calculate (VERIFICATION.md D1); the other warnings are advisory.
+const BLOCKING = /must be positive|cannot be less|Enter the roof slope|is outside this tool/;
 function validate(inp){
   const w = [];
   if([inp.V,inp.L,inp.W,inp.h,inp.area].some(x=>!(x>0))) w.push("Wind speed, dimensions, height, and area must be positive.");
-  if(inp.Kzt < 1) w.push("Kzt cannot be less than 1.0.");
+  if(!(inp.Kzt >= 1)) w.push("Kzt cannot be less than 1.0.");
+  if(!(inp.theta >= 0 && inp.theta <= 90)) w.push("Enter the roof slope, 0 to 90 degrees. It decides the 10% wall reduction of Fig. 30.3-1, so it cannot be left blank.");
+  if(inp.h > 60) w.push("h > 60 ft is outside this tool, which is Ch. 30 Part 1 (Fig. 30.3-1, h ≤ 60 ft) only. Use ASCE 7-22 Ch. 30 Part 2 (Sec. 30.4, Fig. 30.4-1): Zone 5 suction is higher there.");
   if(inp.Kzt > 2) w.push("Kzt > 2.0 is unusual — verify per Fig. 26.8-1.");
-  if(inp.h > 60) w.push("h > 60 ft: Ch. 30 Part 1 wall figure does not apply. Use Part 3/4.");
   if(inp.V > 220) w.push("V > 220 mph — check the input.");
   return w;
 }
@@ -291,20 +311,20 @@ function buildReport(d, r){
        Net design pressure not less than ±16 psf (strength) per Sec. 30.2.2. ASD pressures = 0.6W (Sec. 2.4.1).</p>
     <h2>2. Inputs</h2>
     <table class="kv-table">
-      <tr><td class="lbl">Basic wind speed (ult)</td><td class="sym">V</td><td class="eq">=</td><td class="val">${num(d.V,0)}</td><td class="unit">mph</td></tr>
+      <tr><td class="lbl">Basic wind speed (ult)</td><td class="sym">V</td><td class="eq">=</td><td class="val">${numT(d.V)}</td><td class="unit">mph</td></tr>
       <tr><td class="lbl">Exposure category</td><td class="sym"></td><td class="eq"></td><td class="val">${esc(d.exp)}</td><td></td></tr>
       <tr><td class="lbl">Topographic factor</td><td class="sym">K<sub>zt</sub></td><td class="eq">=</td><td class="val">${num(d.Kzt,2)}</td><td></td></tr>
       <tr><td class="lbl">Ground elevation</td><td class="sym"></td><td class="eq">=</td><td class="val">${num(d.elev,0)}</td><td class="unit">ft</td></tr>
       <tr><td class="lbl">Enclosure</td><td class="sym">GC<sub>pi</sub></td><td class="eq">=</td><td class="val">±${num(r.GCpi,2)}</td><td class="unit">${esc(enclLabel)}</td></tr>
-      <tr><td class="lbl">Building plan L × W</td><td class="sym"></td><td class="eq">=</td><td class="val">${num(d.L,0)} × ${num(d.W,0)}</td><td class="unit">ft</td></tr>
-      <tr><td class="lbl">Mean roof height</td><td class="sym">h</td><td class="eq">=</td><td class="val">${num(d.h,1)}</td><td class="unit">ft</td></tr>
-      <tr><td class="lbl">Roof slope</td><td class="sym">θ</td><td class="eq">=</td><td class="val">${num(d.theta,0)}</td><td class="unit">deg</td></tr>
-      <tr><td class="lbl">Effective wind area</td><td class="sym">A</td><td class="eq">=</td><td class="val">${num(d.area,0)}</td><td class="unit">sf</td></tr>
+      <tr><td class="lbl">Building plan L × W</td><td class="sym"></td><td class="eq">=</td><td class="val">${numT(d.L)} × ${numT(d.W)}</td><td class="unit">ft</td></tr>
+      <tr><td class="lbl">Mean roof height</td><td class="sym">h</td><td class="eq">=</td><td class="val">${numT(d.h)}</td><td class="unit">ft</td></tr>
+      <tr><td class="lbl">Roof slope</td><td class="sym">θ</td><td class="eq">=</td><td class="val">${numT(d.theta)}</td><td class="unit">deg</td></tr>
+      <tr><td class="lbl">Effective wind area</td><td class="sym">A</td><td class="eq">=</td><td class="val">${numT(d.area)}</td><td class="unit">sf</td></tr>
     </table>
     <h2>3. Velocity Pressure</h2>
-    <div class="calc-step"><span class="ref">Table 26.10-1</span><span class="label">K<sub>h</sub></span> = 2.41·(z/z<sub>g</sub>)<sup>2/α</sup>, z = max(h, 15 ft) = ${num(Math.max(d.h,15),1)} ft → <strong>${num(r.Kh,4)}</strong></div>
+    <div class="calc-step"><span class="ref">Table 26.10-1</span><span class="label">K<sub>h</sub></span> = 2.41·(z/z<sub>g</sub>)<sup>2/α</sup>, z = max(h, 15 ft) = ${numT(Math.max(d.h,15))} ft → <strong>${num(r.Kh,4)}</strong></div>
     <div class="calc-step"><span class="ref">Table 26.9-1</span><span class="label">K<sub>e</sub></span> = e<sup>−0.0000362·${num(d.elev,0)}</sup> = <strong>${num(r.Ke,4)}</strong></div>
-    <div class="calc-step"><span class="ref">Eq. 26.10-1</span><span class="label">q<sub>h</sub></span> = 0.00256·K<sub>h</sub>·K<sub>zt</sub>·K<sub>e</sub>·V² = 0.00256 × ${num(r.Kh,4)} × ${num(d.Kzt,2)} × ${num(r.Ke,4)} × ${num(d.V,0)}² = <strong>${num(r.qh,2)} psf</strong></div>
+    <div class="calc-step"><span class="ref">Eq. 26.10-1</span><span class="label">q<sub>h</sub></span> = 0.00256·K<sub>h</sub>·K<sub>zt</sub>·K<sub>e</sub>·V² = 0.00256 × ${num(r.Kh,4)} × ${num(d.Kzt,2)} × ${num(r.Ke,4)} × ${numT(d.V)}² = <strong>${num(r.qh,2)} psf</strong></div>
     <div class="calc-step"><span class="ref">Fig. 30.3-1 note</span><span class="label">a</span> = max(min(0.1·min(L,W), 0.4h), 0.04·min(L,W), 3 ft) = <strong>${num(r.a,2)} ft</strong> (Zone 5 corner width)</div>
     ${footer(1,2,d)}
   </div>`;
@@ -318,7 +338,7 @@ function buildReport(d, r){
 
   const p2 = `<div class="report-page">${wm(d)}
     <h2 style="margin-top:0;">4. External Coefficients &amp; Net Pressures</h2>
-    <div class="calc-step"><span class="ref">Fig. 30.3-1</span><span class="label">GC<sub>p</sub></span> log-interpolated at A = ${num(d.area,0)} sf${r.thetaRed ? ", then × 0.9 (θ ≤ 10°)" : ""}:
+    <div class="calc-step"><span class="ref">Fig. 30.3-1</span><span class="label">GC<sub>p</sub></span> log-interpolated at A = ${numT(d.area)} sf${r.thetaRed ? ", then × 0.9 (θ ≤ 10°)" : ""}:
       pos = ${num(r.GCp_pos,3)} · Z4 neg = ${num(r.GCp_negZ4,3)} · Z5 neg = ${num(r.GCp_negZ5,3)}</div>
     <div class="calc-step"><span class="ref">Eq. 30.3-1</span><span class="label">p</span> = q<sub>h</sub>·K<sub>d</sub>·(GC<sub>p</sub> ∓ GC<sub>pi</sub>), K<sub>d</sub> = 0.85; adverse internal pressure each direction.
       e.g. Z5: ${num(r.qh,2)} × 0.85 × (${num(r.GCp_negZ5,3)} − ${num(r.GCpi,2)}) = <strong>${num(r.qh*0.85*(r.GCp_negZ5-r.GCpi),1)} psf</strong> (ult)</div>
@@ -352,7 +372,7 @@ function gather(){
     Kzt: parseFloat($("f_Kzt").value)||0, elev: parseFloat($("f_elev").value)||0,
     encl: $("f_encl").value,
     L: parseFloat($("f_L").value)||0, W: parseFloat($("f_W").value)||0,
-    h: parseFloat($("f_h").value)||0, theta: parseFloat($("f_theta").value)||0,
+    h: parseFloat($("f_h").value)||0, theta: parseFloat($("f_theta").value),   // a blank slope stays NaN and is refused; it is not 0°
     area: parseFloat($("f_area").value)||0, draft: $("f_draft").checked
   };
 }
@@ -363,7 +383,7 @@ function render(){
   const wb = $("warnBanner");
   wb.className = "warn-banner" + (warns.length ? " active" : "");
   wb.innerHTML = warns.map(esc).join("<br>");
-  if(warns.some(w=>/must be positive|cannot be less/.test(w))){
+  if(warns.some(w=>BLOCKING.test(w))){
     $("liveResult").innerHTML = "Fix inputs to see results.";
     $("diagram").innerHTML=""; $("report").innerHTML=""; return;
   }
